@@ -17,10 +17,13 @@ final class RdpTransport {
 
     static SSLSocket connect(RdpProfile profile, SSLContext context) throws IOException {
         var socket = new Socket();
+        String stage = "连接服务器";
         try {
             socket.connect(new InetSocketAddress(profile.host(), profile.port()), 10000);
             socket.setSoTimeout(15000);
+            stage = "协商 RDP 协议";
             negotiate(socket.getInputStream(), socket.getOutputStream());
+            stage = "校验 TLS 证书";
             var tls = (SSLSocket) context.getSocketFactory().createSocket(socket, profile.host(), profile.port(), true);
             var parameters = tls.getSSLParameters();
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
@@ -29,8 +32,19 @@ final class RdpTransport {
             return tls;
         } catch (IOException | RuntimeException e) {
             socket.close();
-            throw e;
+            throw new ConnectionFailure(stage, e);
         }
+    }
+
+    static final class ConnectionFailure extends IOException {
+        private final String stage;
+
+        ConnectionFailure(String stage, Exception cause) {
+            super(stage + " · " + cause.getClass().getSimpleName(), cause);
+            this.stage = stage;
+        }
+
+        String stage() { return stage; }
     }
 
     static void negotiate(InputStream input, OutputStream output) throws IOException {
