@@ -127,7 +127,7 @@ public final class RdpWorkbench extends VerticalLayout {
         dialog.open();
     }
 
-    private void disconnect() {
+    public void disconnect() {
         dismissCertificatePrompt();
         viewer.disconnect();
     }
