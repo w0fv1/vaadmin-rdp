@@ -14,9 +14,19 @@ class RdpProfileTest {
         assertEquals("192.0.2.1", RdpProfile.parse(ipv4).host());
     }
 
-    @Test void rejectsInvisibleCharactersInsideAHost() {
-        var error = assertThrows(IllegalArgumentException.class, () -> RdpProfile.normalizeHost("192.0.\u200B2.1"));
-        assertTrue(error.getMessage().contains("不可见字符"));
+    @Test void removesZeroWidthCharactersAnywhereInTheAddress() {
+        assertEquals("192.0.2.1", RdpProfile.cleanHostInput("192\u200B.0\u200C.2\u200D.1\u2060\uFEFF"));
+        assertEquals("192.0.2.1", RdpProfile.normalizeHost(" 192.0.\u200B2.1 "));
+        var profile = RdpProfile.parse("full address:s:[2001:\u200Ddb8::1]:3\uFEFF390".getBytes(StandardCharsets.UTF_8));
+        assertEquals("2001:db8::1", profile.host());
+        assertEquals(3390, profile.port());
+    }
+
+    @Test void rejectsEmbeddedWhitespaceAndBidirectionalControlCharacters() {
+        for (String input : new String[]{"192.0. 2.1", "192.0.\u202E2.1"}) {
+            var error = assertThrows(IllegalArgumentException.class, () -> RdpProfile.normalizeHost(input));
+            assertTrue(error.getMessage().contains("不可见字符"));
+        }
     }
 
     @Test void importsWindowsProfileWithIpv6AndUnicode() {

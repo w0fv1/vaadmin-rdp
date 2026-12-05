@@ -10,6 +10,7 @@ import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.component.textfield.PasswordField;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.upload.Upload;
+import com.vaadin.flow.data.value.ValueChangeMode;
 import com.vaadin.flow.server.streams.UploadHandler;
 import java.security.GeneralSecurityException;
 import java.util.HashMap;
@@ -31,6 +32,7 @@ public final class RdpWorkbench extends VerticalLayout {
     private int height = 800;
 
     public RdpWorkbench() {
+        configureHostField(host);
         port.setValue(3389);
         port.setMin(1);
         port.setMax(65535);
@@ -51,6 +53,15 @@ public final class RdpWorkbench extends VerticalLayout {
                 new Button("断开", e -> disconnect()));
         add(fields, actions, notice, viewer);
         setWidthFull();
+    }
+
+    public static void configureHostField(TextField field) {
+        field.setValueChangeMode(ValueChangeMode.EAGER);
+        field.addValueChangeListener(event -> {
+            if (!event.isFromClient()) return;
+            String cleaned = RdpProfile.cleanHostInput(event.getValue());
+            if (!cleaned.equals(event.getValue())) field.setValue(cleaned);
+        });
     }
 
     private void connect() {

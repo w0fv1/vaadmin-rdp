@@ -22,6 +22,10 @@ async function verify() {
     await remote.goto(process.env.VAADMIN_SAMPLE_URL || 'http://localhost:8080');
     await remote.locator('input[type=file]').setInputFiles(VAADMIN_TEST_PROFILE);
     await remote.getByText('已导入 .rdp', {exact: true}).waitFor();
+    const hostField = remote.getByLabel('IP 或主机名', {exact: true});
+    const host = await hostField.inputValue();
+    await hostField.fill(host.slice(0, 1) + '\u200B' + host.slice(1) + '\uFEFF');
+    await remote.waitForFunction((expected) => document.activeElement?.value === expected, host);
     await remote.getByLabel('用户名', {exact: true}).fill(VAADMIN_TEST_USER);
     await remote.getByLabel('密码', {exact: true}).fill(VAADMIN_TEST_PASS);
     await remote.getByRole('button', {name: '连接', exact: true}).click();
