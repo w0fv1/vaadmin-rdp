@@ -31,8 +31,10 @@ public final class RdpSession implements AutoCloseable {
     public static RdpSession connect(RdpProfile profile, String password, SSLContext trust,
                                      Consumer<String> remoteText, Consumer<String> failure) throws Exception {
         SSLSocket socket = RdpTransport.connect(profile, trust);
+        String stage = "验证 Windows 登录凭据";
         try {
             new CredSsp(socket).authenticate(profile, password);
+            stage = "初始化远程桌面";
             var channels = new RdpChannels(socket);
             channels.join(profile);
             var activation = new DesktopActivation(channels);
@@ -43,7 +45,7 @@ public final class RdpSession implements AutoCloseable {
             return session;
         } catch (Exception e) {
             socket.close();
-            throw e;
+            throw new RdpTransport.ConnectionFailure(stage, e);
         }
     }
 

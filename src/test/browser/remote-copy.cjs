@@ -3,7 +3,8 @@ const { chromium } = require('playwright');
 
 async function verify() {
   const { VAADMIN_TEST_PROFILE, VAADMIN_TEST_USER, VAADMIN_TEST_PASS, RDP_TEST_SERVER_PIN } = process.env;
-  assert.ok(VAADMIN_TEST_PROFILE && VAADMIN_TEST_USER && VAADMIN_TEST_PASS, 'Provide a test RDP profile and account');
+  assert.ok(VAADMIN_TEST_PROFILE && VAADMIN_TEST_USER && VAADMIN_TEST_PASS && RDP_TEST_SERVER_PIN,
+    'Provide a test RDP profile, account and verified certificate fingerprint');
   const browser = await chromium.launch({channel: 'msedge', headless: false});
   try {
     const context = await browser.newContext();
@@ -20,14 +21,21 @@ async function verify() {
     remote.setDefaultTimeout(20000);
     await remote.goto(process.env.VAADMIN_SAMPLE_URL || 'http://localhost:8080');
     await remote.locator('input[type=file]').setInputFiles(VAADMIN_TEST_PROFILE);
-    await remote.getByText('已导入连接地址与桌面尺寸', {exact: false}).waitFor();
+    await remote.getByText('已导入 .rdp', {exact: true}).waitFor();
+    const hostField = remote.getByLabel('IP 或主机名', {exact: true});
+    const host = await hostField.inputValue();
+    await hostField.fill(host.slice(0, 1) + '\u200B' + host.slice(1) + '\uFEFF');
+    await remote.waitForFunction((expected) => document.activeElement?.value === expected, host);
     await remote.getByLabel('用户名', {exact: true}).fill(VAADMIN_TEST_USER);
     await remote.getByLabel('密码', {exact: true}).fill(VAADMIN_TEST_PASS);
-    if (RDP_TEST_SERVER_PIN) {
-      await remote.getByLabel('服务器证书 SHA-256（可选）').fill(RDP_TEST_SERVER_PIN);
-    }
     await remote.getByRole('button', {name: '连接', exact: true}).click();
     const canvas = remote.locator('vaadmin-rdp-viewer canvas');
+    const prompt = remote.getByRole('dialog', {name: '确认服务器证书'});
+    await prompt.waitFor();
+    assert.equal(await prompt.getByLabel('SHA-256 指纹').inputValue(),
+      RDP_TEST_SERVER_PIN.replaceAll(':', '').trim().toLowerCase());
+    assert.equal(await canvas.isVisible(), false);
+    await prompt.getByRole('button', {name: '确认并连接'}).click();
     const selectAll = async () => {
       await remote.keyboard.down('Control');
       await remote.waitForTimeout(180);
