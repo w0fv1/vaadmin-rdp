@@ -103,7 +103,7 @@ final class RdpChannels {
     int global() { return global; }
     int clipboard() { return clipboard; }
 
-    synchronized void send(int channel, byte[] payload) throws IOException {
+    void send(int channel, byte[] payload) throws IOException {
         if (payload.length > 32767) throw new IOException("MCS segment exceeds negotiated length");
         var data = new ByteArrayOutputStream();
         var header = new DataOutputStream(data);
@@ -141,7 +141,7 @@ final class RdpChannels {
         if (length != data.available()) throw new IOException("Invalid MCS segment length");
         return new Message(channel, data.readNBytes(length));
     }
-    void write(byte[] body) throws IOException {
+    synchronized void write(byte[] body) throws IOException {
         output.writeShort(0x0300);
         output.writeShort(body.length + 7);
         output.write(new byte[]{2, (byte) 0xf0, (byte) 0x80});
