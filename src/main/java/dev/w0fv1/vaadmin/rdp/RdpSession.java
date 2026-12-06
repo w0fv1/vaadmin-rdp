@@ -1,6 +1,7 @@
 package dev.w0fv1.vaadmin.rdp;
 
 import java.io.*;
+import java.awt.image.BufferedImage;
 import java.nio.*;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
@@ -14,6 +15,7 @@ public final class RdpSession implements AutoCloseable {
     private final DesktopImage desktop;
     private final TextClipboard clipboard;
     private final Consumer<String> failure;
+    private long revision;
     private volatile boolean closed;
 
     private RdpSession(SSLSocket socket, RdpChannels channels, DesktopActivation activation,
@@ -52,7 +54,9 @@ public final class RdpSession implements AutoCloseable {
             while (!closed) {
                 var message = channels.receive();
                 if (message.channel() == 0) {
-                    desktop.fastPath(message.payload());
+                    synchronized (desktop) {
+                        if (desktop.fastPath(message.payload())) revision++;
+                    }
                 } else if (message.channel() == channels.clipboard()) {
                     clipboard.receive(message.payload());
                 } else if (message.channel() == channels.global()) {
@@ -61,7 +65,7 @@ public final class RdpSession implements AutoCloseable {
                         int type = Byte.toUnsignedInt(pdu.get(14));
                         pdu.position(18);
                         if (type == 2 && pdu.remaining() >= 2 && pdu.getShort(18) == 1) {
-                            desktop.bitmap(pdu);
+                            synchronized (desktop) { desktop.bitmap(pdu); revision++; }
                         } else if (type == 47 && pdu.getInt() != 0) {
                             throw new IOException("Server disconnected the session");
                         }
@@ -78,13 +82,17 @@ public final class RdpSession implements AutoCloseable {
     public record Frame(long revision, byte[] png) {}
 
     public Frame frameAfter(long previous) throws IOException {
-        DesktopImage.Snapshot snapshot = desktop.snapshotAfter(previous);
-        if (snapshot == null) {
-            return null;
+        long version;
+        BufferedImage snapshot;
+        synchronized (desktop) {
+            version = revision;
+            if (version == previous || version == 0) return null;
+            var image = desktop.image;
+            snapshot = new BufferedImage(image.getColorModel(), image.copyData(null), false, null);
         }
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        ImageIO.write(snapshot.image(), "png", bytes);
-        return new Frame(snapshot.revision(), bytes.toByteArray());
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(snapshot, "png", bytes);
+        return new Frame(version, bytes.toByteArray());
     }
 
     public void key(int scanCode, boolean extended, boolean pressed) throws IOException {
@@ -93,9 +101,7 @@ public final class RdpSession implements AutoCloseable {
     }
 
     public void pointer(int flags, int x, int y) throws IOException {
-        if (!desktop.contains(x, y)) {
-            return;
-        }
+        if (x < 0 || x >= desktop.image.getWidth() || y < 0 || y >= desktop.image.getHeight()) return;
         input(0x8001, flags, x, y);
     }
 
