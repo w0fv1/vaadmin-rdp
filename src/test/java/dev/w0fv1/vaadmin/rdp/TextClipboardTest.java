@@ -5,6 +5,16 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class TextClipboardTest {
+    @Test void socketAndRemoteCallbacksDoNotHoldClipboardMonitor() throws Exception {
+        var clipboardRef = new java.util.concurrent.atomic.AtomicReference<TextClipboard>();
+        var clipboard = new TextClipboard(
+                packet -> assertFalse(Thread.holdsLock(clipboardRef.get())),
+                text -> assertFalse(Thread.holdsLock(clipboardRef.get())));
+        clipboardRef.set(clipboard);
+        clipboard.offer("local");
+        clipboard.receive(HexFormat.of().parseHex("0c00000003000000050001000400000041000000"));
+    }
+
     @Test void clearsUnavailableRemoteTextInsteadOfRetainingEarlierSelection() throws Exception {
         var received = new ArrayList<String>();
         var clipboard = new TextClipboard(ignored -> {}, received::add);

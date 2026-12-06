@@ -6,15 +6,29 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 final class DesktopImage {
-    final BufferedImage image;
+    private final BufferedImage image;
+    private long revision;
+
+    record Snapshot(long revision, BufferedImage image) {}
+
+    synchronized Snapshot snapshotAfter(long previous) {
+        if (revision == previous || revision == 0) {
+            return null;
+        }
+        BufferedImage copy = new BufferedImage(image.getColorModel(), image.copyData(null), false, null);
+        return new Snapshot(revision, copy);
+    }
+
+    boolean contains(int x, int y) {
+        return x >= 0 && x < image.getWidth() && y >= 0 && y < image.getHeight();
+    }
 
     DesktopImage(int width, int height) {
         image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
     }
 
-    boolean fastPath(byte[] packet) throws IOException {
+    void fastPath(byte[] packet) throws IOException {
         var updates = ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN);
-        boolean changed = false;
         while (updates.hasRemaining()) {
             int header = Byte.toUnsignedInt(updates.get());
             if ((header & 0x80) != 0 && (updates.get() & 0x20) != 0) throw new IOException("Unexpected bulk compression");
@@ -25,10 +39,8 @@ final class DesktopImage {
             if ((header & 15) == 1) {
                 if ((header & 0x30) != 0) throw new IOException("Fragmented bitmap update");
                 bitmap(update);
-                changed = true;
             }
         }
-        return changed;
     }
 
     void bitmap(ByteBuffer update) throws IOException {
@@ -72,8 +84,11 @@ final class DesktopImage {
                     pixels[index] = (r << 16) | (g << 8) | ((p & 31) * 255 / 31);
                 }
             }
-            for (int row = 0; row <= bottom - y; row++) {
-                image.setRGB(x, y + row, right - x + 1, 1, pixels, (height - row - 1) * width, width);
+            synchronized (this) {
+                for (int row = 0; row <= bottom - y; row++) {
+                    image.setRGB(x, y + row, right - x + 1, 1, pixels, (height - row - 1) * width, width);
+                }
+                revision++;
             }
         }
     }

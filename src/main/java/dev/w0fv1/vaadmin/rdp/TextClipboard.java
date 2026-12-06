@@ -3,6 +3,8 @@ package dev.w0fv1.vaadmin.rdp;
 import java.io.*;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import static dev.w0fv1.vaadmin.rdp.DesktopActivation.buffer;
 
@@ -12,8 +14,9 @@ final class TextClipboard {
     private final Sender sender;
     private final Consumer<String> remote;
     private final ByteArrayOutputStream fragments = new ByteArrayOutputStream();
-    private String local = "";
-    private final java.util.ArrayDeque<java.util.concurrent.CompletableFuture<Void>> announcements = new java.util.ArrayDeque<>();
+    private final Object output = new Object();
+    private volatile String local = "";
+    private final ConcurrentLinkedQueue<CompletableFuture<Void>> announcements = new ConcurrentLinkedQueue<>();
     private int expected;
 
     TextClipboard(Sender sender, Consumer<String> remote) {
@@ -21,16 +24,16 @@ final class TextClipboard {
         this.remote = remote;
     }
 
-    synchronized java.util.concurrent.CompletableFuture<Void> offer(String text) throws IOException {
-        if (text.length() > LIMIT / 4 - 8) throw new IOException("Clipboard text too large");
-        local = text;
-        var acknowledged = new java.util.concurrent.CompletableFuture<Void>();
-        announcements.add(acknowledged);
-        send(2, 0, buffer(36).putInt(13).array());
+    CompletableFuture<Void> offer(String text) throws IOException {
+        if (text.length() > LIMIT / 4 - 8) {
+            throw new IOException("Clipboard text too large");
+        }
+        CompletableFuture<Void> acknowledged = new CompletableFuture<>();
+        announce(buffer(36).putInt(13).array(), acknowledged, text);
         return acknowledged;
     }
 
-    synchronized void receive(byte[] chunk) throws IOException {
+    void receive(byte[] chunk) throws IOException {
         var part = ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN);
         if (part.remaining() < 8) throw new IOException("Missing clipboard channel header");
         int length = part.getInt();
@@ -52,8 +55,7 @@ final class TextClipboard {
             case 1 -> {
                 send(7, 0, buffer(16).putShort((short) 1).putShort((short) 0).putShort((short) 1)
                         .putShort((short) 12).putInt(2).putInt(0).array());
-                announcements.add(new java.util.concurrent.CompletableFuture<>());
-                send(2, 0, new byte[0]);
+                announce(new byte[0], new CompletableFuture<>(), null);
             }
             case 2 -> {
                 boolean unicode = false;
@@ -75,7 +77,7 @@ final class TextClipboard {
             }
             case 4 -> {
                 if (message.remaining() == 4 && message.getInt() == 13) {
-                    var windows = local.replace("\r\n", "\n").replace("\n", "\r\n") + "\0";
+                    String windows = local.replace("\r\n", "\n").replace("\n", "\r\n") + "\0";
                     send(5, 1, windows.getBytes(StandardCharsets.UTF_16LE));
                 } else send(5, 2, new byte[0]);
             }
@@ -91,14 +93,31 @@ final class TextClipboard {
         }
     }
 
+    private void announce(byte[] formats, CompletableFuture<Void> acknowledged, String text) throws IOException {
+        synchronized (output) {
+            if (text != null) {
+                local = text;
+            }
+            announcements.add(acknowledged);
+            try {
+                send(2, 0, formats);
+            } catch (IOException failure) {
+                announcements.remove(acknowledged);
+                throw failure;
+            }
+        }
+    }
+
     private void send(int type, int flags, byte[] data) throws IOException {
         var message = buffer(8 + data.length).putShort((short) type).putShort((short) flags)
                 .putInt(data.length).put(data).array();
-        for (int offset = 0; offset < message.length; offset += 1600) {
-            int chunk = Math.min(1600, message.length - offset);
-            int channelFlags = (offset == 0 ? 1 : 0) | (offset + chunk == message.length ? 2 : 0) | 0x10;
-            sender.send(buffer(8 + chunk).putInt(message.length).putInt(channelFlags)
-                    .put(message, offset, chunk).array());
+        synchronized (output) {
+            for (int offset = 0; offset < message.length; offset += 1600) {
+                int chunk = Math.min(1600, message.length - offset);
+                int channelFlags = (offset == 0 ? 1 : 0) | (offset + chunk == message.length ? 2 : 0) | 0x10;
+                sender.send(buffer(8 + chunk).putInt(message.length).putInt(channelFlags)
+                        .put(message, offset, chunk).array());
+            }
         }
     }
 }

@@ -103,7 +103,7 @@ final class RdpChannels {
     int global() { return global; }
     int clipboard() { return clipboard; }
 
-    synchronized void send(int channel, byte[] payload) throws IOException {
+    void send(int channel, byte[] payload) throws IOException {
         if (payload.length > 32767) throw new IOException("MCS segment exceeds negotiated length");
         var data = new ByteArrayOutputStream();
         var header = new DataOutputStream(data);
@@ -142,11 +142,13 @@ final class RdpChannels {
         return new Message(channel, data.readNBytes(length));
     }
     void write(byte[] body) throws IOException {
-        output.writeShort(0x0300);
-        output.writeShort(body.length + 7);
-        output.write(new byte[]{2, (byte) 0xf0, (byte) 0x80});
-        output.write(body);
-        output.flush();
+        byte[] packet = ByteBuffer.allocate(body.length + 7)
+                .putShort((short) 0x0300).putShort((short) (body.length + 7))
+                .put((byte) 2).putShort((short) 0xf080).put(body).array();
+        synchronized (output) {
+            output.write(packet);
+            output.flush();
+        }
     }
 
     byte[] read() throws IOException {
