@@ -28,13 +28,19 @@ class VaadminRdpViewer extends HTMLElement {
       }
     };
     this.buttons[1].onclick = async () => {
+      const generation = this.generation;
       this.setStatus("正在更新远端剪贴板");
       try {
-        await this.$server.offerText(await navigator.clipboard.readText());
+        const text = await navigator.clipboard.readText();
+        if (generation !== this.generation) return;
+        await this.$server.offerText(text);
+        if (generation !== this.generation) return;
         this.canvas.focus({preventScroll:true});
         this.setStatus("远端剪贴板已就绪，可按 Shift+Insert 粘贴");
+      } catch (error) {
+        console.error('RDP clipboard read failed', error);
+        if (generation === this.generation) this.setStatus('浏览器未允许读取剪贴板，可在桌面中按 Ctrl+V');
       }
-      catch (error) { console.error('RDP clipboard read failed', error); this.setStatus('浏览器未允许读取剪贴板，可在桌面中按 Ctrl+V'); }
     };
     this.remoteText = "";
     this.keys = new Set();
@@ -62,9 +68,11 @@ class VaadminRdpViewer extends HTMLElement {
     this.canvas.addEventListener('wheel',e=>{this.pointer(e,e.deltaY<0?0x0278:0x0388);e.preventDefault();},{passive:false});
   }
 
-  async pasteText(text) {
+  async pasteText(text, generation = this.generation) {
+    if (generation !== this.generation) return;
     this.canvas.focus({preventScroll:true});
     await this.$server.offerText(text);
+    if (generation !== this.generation) return;
     await this.$server.pasteShortcut();
   }
 
@@ -85,8 +93,12 @@ class VaadminRdpViewer extends HTMLElement {
         for (const modifier of ['ControlLeft','ControlRight','MetaLeft','MetaRight']) {
           if (this.keys.delete(modifier)) this.$server.key(...codes.get(modifier),false);
         }
-        navigator.clipboard.readText().then(text=>this.pasteText(text))
-          .catch(error=>{ console.error('RDP clipboard paste failed', error); this.setStatus('浏览器未允许粘贴，请检查剪贴板权限'); });
+        const generation = this.generation;
+        navigator.clipboard.readText().then(text=>this.pasteText(text, generation))
+          .catch(error=>{
+            console.error('RDP clipboard paste failed', error);
+            if (generation === this.generation) this.setStatus('浏览器未允许粘贴，请检查剪贴板权限');
+          });
       }
       return;
     }
@@ -115,9 +127,14 @@ class VaadminRdpViewer extends HTMLElement {
     const timeout = setTimeout(() => request.reject(new Error('远端未返回文本，请重新选中后复制')), 8000);
     try {
       const clipboard = navigator.clipboard;
-      const write = clipboard?.write && typeof ClipboardItem === 'function'
-        ? clipboard.write([new ClipboardItem({'text/plain': text.then(value => new Blob([value], {type:'text/plain'}))})])
-        : text.then(value => clipboard.writeText(value));
+      let write;
+      try {
+        write = clipboard?.write && typeof ClipboardItem === 'function'
+          ? clipboard.write([new ClipboardItem({'text/plain': text.then(value => new Blob([value], {type:'text/plain'}))})])
+          : text.then(value => clipboard.writeText(value));
+      } catch (error) {
+        write = Promise.reject(error);
+      }
       const [, written] = await Promise.all([text, write.then(() => true, error => { console.error("RDP clipboard write failed", error); return false; })]);
       if (this.pendingCopy === request) {
         this.setStatus(written ? '已复制到本机剪贴板' : '远端文本已就绪，请点「复制远端文本」');
