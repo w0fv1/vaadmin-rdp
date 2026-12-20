@@ -44,7 +44,11 @@ public final class RdpSession implements AutoCloseable {
             Thread.startVirtualThread(session::readUpdates);
             return session;
         } catch (Exception e) {
-            socket.close();
+            try {
+                socket.close();
+            } catch (IOException closeFailure) {
+                e.addSuppressed(closeFailure);
+            }
             throw new RdpTransport.ConnectionFailure(stage, e);
         }
     }
@@ -72,7 +76,10 @@ public final class RdpSession implements AutoCloseable {
                 }
             }
         } catch (Exception e) {
-            if (!closed) failure.accept(e.getMessage() == null ? "Remote session ended" : e.getMessage());
+            if (!closed) {
+                System.getLogger(RdpSession.class.getName()).log(System.Logger.Level.WARNING, "RDP session ended", e);
+                failure.accept(e.getMessage() == null ? "Remote session ended" : e.getMessage());
+            }
         } finally {
             close();
         }

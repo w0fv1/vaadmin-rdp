@@ -22,7 +22,8 @@ class VaadminRdpViewer extends HTMLElement {
         if (generation !== this.generation) return;
         this.canvas.focus({preventScroll:true});
         this.setStatus("已复制到本机剪贴板");
-      } catch {
+      } catch (error) {
+        console.error("RDP clipboard write failed", error);
         if (generation === this.generation) this.setStatus('浏览器未允许写入剪贴板');
       }
     };
@@ -33,7 +34,7 @@ class VaadminRdpViewer extends HTMLElement {
         this.canvas.focus({preventScroll:true});
         this.setStatus("远端剪贴板已就绪，可按 Shift+Insert 粘贴");
       }
-      catch { this.setStatus('浏览器未允许读取剪贴板，可在桌面中按 Ctrl+V'); }
+      catch (error) { console.error('RDP clipboard read failed', error); this.setStatus('浏览器未允许读取剪贴板，可在桌面中按 Ctrl+V'); }
     };
     this.remoteText = "";
     this.keys = new Set();
@@ -85,7 +86,7 @@ class VaadminRdpViewer extends HTMLElement {
           if (this.keys.delete(modifier)) this.$server.key(...codes.get(modifier),false);
         }
         navigator.clipboard.readText().then(text=>this.pasteText(text))
-          .catch(()=>this.setStatus('浏览器未允许粘贴，请检查剪贴板权限'));
+          .catch(error=>{ console.error('RDP clipboard paste failed', error); this.setStatus('浏览器未允许粘贴，请检查剪贴板权限'); });
       }
       return;
     }
@@ -117,11 +118,12 @@ class VaadminRdpViewer extends HTMLElement {
       const write = clipboard?.write && typeof ClipboardItem === 'function'
         ? clipboard.write([new ClipboardItem({'text/plain': text.then(value => new Blob([value], {type:'text/plain'}))})])
         : text.then(value => clipboard.writeText(value));
-      const [, written] = await Promise.all([text, write.then(() => true, () => false)]);
+      const [, written] = await Promise.all([text, write.then(() => true, error => { console.error("RDP clipboard write failed", error); return false; })]);
       if (this.pendingCopy === request) {
         this.setStatus(written ? '已复制到本机剪贴板' : '远端文本已就绪，请点「复制远端文本」');
       }
     } catch (error) {
+      console.error("RDP clipboard copy failed", error);
       if (this.pendingCopy === request) this.setStatus(error.message);
     } finally {
       clearTimeout(timeout);
