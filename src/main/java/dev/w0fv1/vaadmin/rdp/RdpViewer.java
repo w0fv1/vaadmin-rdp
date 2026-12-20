@@ -56,7 +56,7 @@ public final class RdpViewer extends Component {
                         confirmCertificate.accept(challenge.fingerprint());
                     } else {
                         String message = connectionFailure(e);
-                        LOG.log(Logger.Level.WARNING, "RDP {0}", message);
+                        LOG.log(Logger.Level.WARNING, "RDP " + message, e);
                         getElement().callJsFunction("setStatus", "连接失败 · " + message);
                     }
                 });
@@ -88,6 +88,7 @@ public final class RdpViewer extends Component {
         try {
             if (session != null) input.send(session);
         } catch (IOException e) {
+            LOG.log(Logger.Level.WARNING, "RDP input failed", e);
             disconnect();
             getElement().callJsFunction("setStatus", "远程连接已结束");
         }
