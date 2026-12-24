@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 public final class RdpWorkbench extends VerticalLayout {
     private final TextField host = new TextField("IP 或主机名");
@@ -83,6 +84,13 @@ public final class RdpWorkbench extends VerticalLayout {
     }
 
     public void connect(RdpProfile profile, String secret, String sha256, Consumer<String> rememberCertificate) {
+        connectWithCertificateResult(profile, secret, sha256, approved -> {
+            rememberCertificate.accept(approved);
+            return null;
+        });
+    }
+
+    public void connectWithCertificateResult(RdpProfile profile, String secret, String sha256, Function<String, String> rememberCertificate) {
         dismissCertificatePrompt();
         loadProfile(profile);
         notice.setText("");
@@ -98,7 +106,7 @@ public final class RdpWorkbench extends VerticalLayout {
         }
     }
 
-    private void confirmCertificate(RdpProfile profile, String secret, String sha256, Consumer<String> rememberCertificate) {
+    private void confirmCertificate(RdpProfile profile, String secret, String sha256, Function<String, String> rememberCertificate) {
         var dialog = new Dialog("确认服务器证书");
         dialog.setCloseOnEsc(false);
         dialog.setCloseOnOutsideClick(false);
@@ -115,8 +123,13 @@ public final class RdpWorkbench extends VerticalLayout {
         }), new Button("确认并连接", e -> {
             if (certificatePrompt != dialog || !isAttached()) return;
             try {
-                rememberCertificate.accept(sha256);
-                connect(profile, secret, sha256, rememberCertificate);
+                String error = rememberCertificate.apply(sha256);
+                if (error != null) {
+                    disconnect();
+                    notice.setText(error);
+                    return;
+                }
+                connectWithCertificateResult(profile, secret, sha256, rememberCertificate);
             } catch (RuntimeException failure) {
                 disconnect();
                 notice.setText("无法保存服务器证书，请刷新后重试");
