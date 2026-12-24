@@ -2,7 +2,7 @@ plugins {
     `java-library`
 }
 
-group = "dev.w0fv1"
+group = "cn.firco"
 
 tasks.withType<JavaCompile>().configureEach { options.release.set(21) }
 dependencies {

@@ -5,7 +5,7 @@ plugins {
     id("com.vaadin")
 }
 
-group = "dev.w0fv1"
+group = "cn.firco"
 version = "0.1.0"
 
 vaadin {
@@ -13,7 +13,7 @@ vaadin {
 }
 
 springBoot {
-    mainClass.set("dev.w0fv1.vaadmin.rdp.sample.RdpSampleApplication")
+    mainClass.set("cn.firco.vaadmin.rdp.sample.RdpSampleApplication")
 }
 
 dependencies {
